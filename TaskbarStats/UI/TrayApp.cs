@@ -97,7 +97,7 @@ public sealed class TrayApp : IDisposable
             ShowStartupFailure();
         RefreshAutoStartLabel();
 
-        _label = new StatsLabel();
+        _label = new StatsLabel(_history);
         _label.SetAlwaysOnTop(_settings.AlwaysOnTop);
         _label.Show();
 
@@ -245,7 +245,7 @@ public sealed class TrayApp : IDisposable
         UpdateLabelOrder(sample.DiskBusyPercents?.Length ?? 0);
 
         int maxPercent = (int)Math.Round(sample.MaxPercent);
-        _label.UpdateText(StatsFormatter.BuildSummary(sample, VisibleLabels()));
+        _label.UpdateSample(sample, VisibleLabels());
         SetNotifyTooltip(sample);
 
         Icon newIcon = IconFactory.Create(LoadLevelClassifier.GetLevel(maxPercent), maxPercent);
@@ -400,7 +400,7 @@ public sealed class TrayApp : IDisposable
     {
         if (_lastSample is { } sample)
         {
-            _label.UpdateText(StatsFormatter.BuildSummary(sample, VisibleLabels()));
+            _label.UpdateSample(sample, VisibleLabels());
             SetNotifyTooltip(sample);
         }
     }

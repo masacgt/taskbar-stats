@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.2
+
+- Hover over the CPU or RAM label or its value to see current usage and a graph of the last 60 seconds. The graph updates every second and closes when you move away.
+
 ## v1.3.1
 
 - Repair a missing TaskbarStats startup target on manual launch and report registration failures.

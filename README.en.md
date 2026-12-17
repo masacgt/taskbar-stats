@@ -2,7 +2,7 @@
 
 [日本語](README.md) | [English](README.en.md)
 
-Version 1.3.1
+Version 1.3.2
 
 TaskbarStats is a lightweight Windows system monitor that continuously displays CPU, memory, GPU, disk, and network status at the right side of the taskbar.
 
@@ -48,6 +48,8 @@ If Windows SmartScreen appears, confirm the publisher and file name before runni
 Right-click the tray icon and open **Display labels** to show or hide each metric. Hiding unused metrics keeps the taskbar display compact.
 
 ## Controls
+
+Hover over the CPU or RAM label or its value to see current usage and a graph of the last 60 seconds. The graph updates every second and closes when you move away.
 
 Right-click the tray icon or taskbar display to access these actions.
 

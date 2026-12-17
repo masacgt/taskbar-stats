@@ -7,6 +7,7 @@ internal static class UiText
     private static readonly bool IsJapanese =
         string.Equals(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, "ja", StringComparison.OrdinalIgnoreCase);
 
+    public static string LastMinute => IsJapanese ? "直近60秒" : "Last 60 s";
     public static string History => IsJapanese ? "履歴を表示" : "Show history";
     public static string Labels => IsJapanese ? "表示ラベル" : "Display labels";
     public static string AlwaysOnTop(bool enabled)

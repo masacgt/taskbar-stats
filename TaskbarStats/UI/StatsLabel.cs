@@ -1,4 +1,4 @@
-using System.Drawing;
+using TaskbarStats.Models;
 
 namespace TaskbarStats.UI;
 
@@ -19,8 +19,15 @@ public sealed class StatsLabel : Form
 
     private string _text = "CPU  --%  RAM  --%  GPU  --%  VRAM  --%  LAN  --Mbps  WIFI --Mbps";
 
-    public StatsLabel()
+    private readonly StatsHistory _history;
+    private readonly HoverGraph _graph = new();
+    private Rectangle _cpuBounds;
+    private Rectangle _ramBounds;
+    private bool _inside;
+
+    public StatsLabel(StatsHistory history)
     {
+        _history = history;
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -65,25 +72,76 @@ public sealed class StatsLabel : Form
         Utils.CrashLog.Write($"label shown: location={Location}, size={Size}", null);
     }
 
-    public void UpdateText(string text)
+    public void UpdateSample(SystemStatsSample sample, string[] labels)
     {
         try
         {
+            string text = StatsFormatter.BuildSummary(sample, labels);
             _text = text;
             Text = text;
             Size = Measure(_text);
             Location = ComputeLocation();
+            _cpuBounds = MetricBounds("CPU", sample);
+            _ramBounds = MetricBounds("RAM", sample);
             Invalidate();
+            if (_inside) UpdateGraph(PointToClient(Cursor.Position));
         }
         catch (Exception ex)
         {
-            Utils.CrashLog.Write("StatsLabel.UpdateText", ex);
+            Utils.CrashLog.Write("StatsLabel.UpdateSample", ex);
         }
+    }
+
+    private Rectangle MetricBounds(string metric, SystemStatsSample sample)
+    {
+        // Include the leading separator in the search so RAM cannot match VRAM.
+        int start = 0;
+        if (!_text.StartsWith(metric + " ", StringComparison.Ordinal))
+        {
+            int separator = _text.IndexOf("  " + metric + " ", StringComparison.Ordinal);
+            if (separator < 0) return Rectangle.Empty;
+            start = separator + 2;
+        }
+        int end = start + metric.Length + 1 + StatsFormatter.FormatValue(sample, metric).Length;
+        return Rectangle.FromLTRB(TextWidth(_text[..start]), 0, TextWidth(_text[..end]), ClientSize.Height);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        _inside = true;
+        UpdateGraph(e.Location);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _inside = false;
+        _graph.Hide();
+        base.OnMouseLeave(e);
+    }
+
+    private void UpdateGraph(Point point)
+    {
+        bool cpu = _cpuBounds.Contains(point);
+        if (!cpu && !_ramBounds.Contains(point))
+        {
+            _graph.Hide();
+            return;
+        }
+
+        _graph.Present(this, RectangleToScreen(cpu ? _cpuBounds : _ramBounds), cpu, _history);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _graph.Dispose();
+        base.Dispose(disposing);
     }
 
     public void SetAlwaysOnTop(bool enabled)
     {
         TopMost = enabled;
+        _graph.TopMost = enabled;
         if (enabled)
         {
             BringToFront();
@@ -96,9 +154,8 @@ public sealed class StatsLabel : Form
         return new Point(wa.Right - Width - MarginRight, wa.Bottom - LabelHeight - MarginBottom);
     }
 
-    private Size Measure(string text)
-    {
-        var sz = TextRenderer.MeasureText(text, Font, new Size(0, 0), TextFormatFlags.NoPadding);
-        return new Size(sz.Width + PaddingLeft + PaddingRight, LabelHeight);
-    }
+    private int TextWidth(string text) =>
+        TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+
+    private Size Measure(string text) => new(TextWidth(text) + PaddingLeft + PaddingRight, LabelHeight);
 }

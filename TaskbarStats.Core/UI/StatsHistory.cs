@@ -11,9 +11,12 @@ public sealed class StatsHistory
 
     public int Count => _samples.Count;
 
+    public SystemStatsSample? Latest { get; private set; }
+
     public void Add(SystemStatsSample sample)
     {
         _samples.Enqueue(sample);
+        Latest = sample;
         while (_samples.Count > _capacity)
         {
             _samples.Dequeue();
