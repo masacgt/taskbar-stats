@@ -2,11 +2,15 @@
 
 [日本語](README.md) | [English](README.en.md) | [Português (Brasil)](README.pt-BR.md) | [Español](README.es.md) | [Русский](README.ru.md) | [Français](README.fr.md) | [한국어](README.ko.md) | [简体中文](README.zh-CN.md)
 
-Version 1.3.2
+Version 1.3.3
 
 TaskbarStats est un moniteur système léger pour Windows. Il affiche l’utilisation du processeur, de la mémoire et du GPU ainsi que l’activité des disques et du réseau à droite de la barre des tâches. Les indicateurs sont actualisés chaque seconde.
 
 ## Capture d’écran
+
+Courbes de la version 1.3.3 avec des données d’exemple. Le survol d’un indicateur ouvre uniquement sa courbe.
+
+![Exemples de courbes de 60 secondes pour le CPU, la RAM, le GPU, la VRAM, deux disques, le LAN et le Wi-Fi](docs/images/taskbarstats-v1.3.3-hover-example.png)
 
 ![TaskbarStats v1.3.2 : graphique d’utilisation du processeur au-dessus des indicateurs de la barre des tâches](docs/images/taskbarstats-v1.3.2.png)
 
@@ -21,7 +25,7 @@ Lorsque le pointeur survole l’indicateur CPU, le panneau affiche l’utilisati
 
 ## Utilisation
 
-- Survolez le libellé ou la valeur de CPU ou de RAM pour voir l’utilisation actuelle et le graphique des 60 dernières secondes. Le graphique est actualisé chaque seconde et se ferme lorsque le pointeur s’éloigne.
+- Survolez le nom ou la valeur d’un indicateur dans la barre des tâches pour voir sa valeur actuelle et sa courbe sur les 60 dernières secondes. Les valeurs du CPU, de la RAM, du GPU, de la VRAM et de chaque disque sont exprimées en pourcentage, et les débits LAN et Wi-Fi en Mbit/s. La courbe s’interrompt lorsqu’aucune mesure n’est disponible. Elle s’actualise chaque seconde et se ferme lorsque vous éloignez le pointeur.
 - Faites un clic droit sur l’icône de la zone de notification ou sur les indicateurs pour choisir les éléments à afficher, garder le panneau au premier plan, activer le lancement à l’ouverture de session Windows ou quitter. L’historique, accessible par le menu ou par un double-clic, affiche environ cinq minutes d’activité CPU, RAM, GPU et VRAM. Il n’est pas conservé après la fermeture.
 - **CPU/RAM/GPU/VRAM** indiquent l’utilisation ; **Disk1, Disk2…**, le temps d’activité de chaque disque physique ; **LAN/WIFI**, le débit en Mbit/s (**--** si l’interface est déconnectée).
 - Les indicateurs GPU dépendent du matériel et du pilote. Si aucun GPU compatible n’est détecté, **-** ou **--** s’affiche pour GPU et VRAM ; les autres indicateurs restent disponibles.

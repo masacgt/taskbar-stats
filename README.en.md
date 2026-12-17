@@ -2,13 +2,17 @@
 
 [日本語](README.md) | [English](README.en.md) | [Português (Brasil)](README.pt-BR.md) | [Español](README.es.md) | [Русский](README.ru.md) | [Français](README.fr.md) | [한국어](README.ko.md) | [简体中文](README.zh-CN.md)
 
-Version 1.3.2
+Version 1.3.3
 
 TaskbarStats is a lightweight Windows system monitor that continuously displays CPU, memory, GPU, disk, and network status at the right side of the taskbar.
 
 The display updates every second. Use the tray icon context menu to select displayed metrics, toggle always-on-top behavior, and configure startup launch. No installer is required: run the downloaded EXE or extract the ZIP package.
 
 ## Screenshots
+
+v1.3.3 graphs with sample data. Hovering over a taskbar metric opens one graph at a time.
+
+![Example 60-second graphs for CPU, RAM, GPU, VRAM, two disks, LAN, and Wi-Fi](docs/images/taskbarstats-v1.3.3-hover-example.png)
 
 TaskbarStats v1.3.2 with the pointer over CPU: the pop-up shows the last 60 seconds of CPU usage while the taskbar metrics stay visible.
 
@@ -53,7 +57,7 @@ Right-click the tray icon and open **Display labels** to show or hide each metri
 
 ## Controls
 
-Hover over the CPU or RAM label or its value to see current usage and a graph of the last 60 seconds. The graph updates every second and closes when you move away.
+Hover over any visible taskbar metric’s label or value to see its current reading and a line graph of the last 60 seconds. CPU, RAM, GPU, VRAM, and each disk are shown as percentages; LAN and Wi-Fi are shown in Mbps. Missing readings leave gaps in the line. The graph updates every second and closes when you move the pointer away.
 
 Right-click the tray icon or taskbar display to access these actions.
 

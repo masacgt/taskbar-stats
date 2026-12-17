@@ -2,11 +2,15 @@
 
 [日本語](README.md) | [English](README.en.md) | [Português (Brasil)](README.pt-BR.md) | [Español](README.es.md) | [Русский](README.ru.md) | [Français](README.fr.md) | [한국어](README.ko.md) | [简体中文](README.zh-CN.md)
 
-版本 1.3.2
+版本 1.3.3
 
 TaskbarStats 是一款轻量级 Windows 系统监控工具，在任务栏右侧显示 CPU、内存、GPU、磁盘和网络状态。各项指标每秒更新一次。
 
 ## 屏幕截图
+
+v1.3.3 的图表使用示例数据。将鼠标指针移到某个指标上，只会打开该指标的图表。
+
+![CPU、RAM、GPU、VRAM、两块磁盘、LAN 和 Wi-Fi 的 60 秒曲线示例](docs/images/taskbarstats-v1.3.3-hover-example.png)
 
 ![TaskbarStats v1.3.2：CPU 使用率曲线显示在任务栏指标上方](docs/images/taskbarstats-v1.3.2.png)
 
@@ -21,7 +25,7 @@ TaskbarStats 是一款轻量级 Windows 系统监控工具，在任务栏右侧�
 
 ## 使用方法
 
-- 将指针移到 CPU 或 RAM 的标签或数值上，即可查看当前使用率和最近 60 秒的曲线。曲线每秒更新一次，移开指针后关闭。
+- 将鼠标指针移到任务栏上任一可见指标的名称或数值上，即可查看当前数值和最近 60 秒的折线图。CPU、RAM、GPU、VRAM 和各块磁盘以百分比显示，LAN 和 Wi-Fi 的速率以 Mbps 显示。缺少测量值的时段会在曲线上留白。图表每秒更新一次，移开指针后关闭。
 - 右键单击通知区域图标或任务栏指标，可以选择显示项目、启用置顶、设置登录 Windows 时自动运行或退出应用。通过菜单或双击打开历史记录，可以查看 CPU、RAM、GPU 和 VRAM 最近约五分钟的数据。退出后不会保存历史记录。
 - **CPU/RAM/GPU/VRAM** 显示使用率；**Disk1、Disk2…** 显示每块物理磁盘的活动时间；**LAN/WIFI** 显示传输速率（Mbps），未连接时显示 **--**。
 - GPU 指标取决于硬件和驱动程序。未检测到受支持的 GPU 时，GPU 和 VRAM 显示 **-** 或 **--**，其他指标仍可使用。

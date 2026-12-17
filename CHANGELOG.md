@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.3.3
 
 - Hover over any visible taskbar metric to see its last 60 seconds, including GPU, VRAM, each disk, LAN and Wi-Fi. Missing readings are shown as gaps.
 

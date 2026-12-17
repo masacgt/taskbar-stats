@@ -2,11 +2,15 @@
 
 [日本語](README.md) | [English](README.en.md) | [Português (Brasil)](README.pt-BR.md) | [Español](README.es.md) | [Русский](README.ru.md) | [Français](README.fr.md) | [한국어](README.ko.md) | [简体中文](README.zh-CN.md)
 
-Versión 1.3.2
+Versión 1.3.3
 
 TaskbarStats es un monitor ligero para Windows que muestra el uso de la CPU, la memoria y la GPU, así como la actividad de los discos y la red, en el extremo derecho de la barra de tareas. Los indicadores se actualizan cada segundo.
 
 ## Captura de pantalla
+
+Gráficas de la versión 1.3.3 con datos de ejemplo. Al situar el puntero sobre un indicador, se abre solo la gráfica de ese indicador.
+
+![Gráficas de ejemplo de 60 segundos para CPU, RAM, GPU, VRAM, dos discos, LAN y Wi-Fi](docs/images/taskbarstats-v1.3.3-hover-example.png)
 
 ![TaskbarStats v1.3.2: gráfica de uso de la CPU sobre los indicadores de la barra de tareas](docs/images/taskbarstats-v1.3.2.png)
 
@@ -21,7 +25,7 @@ Al situar el puntero sobre el indicador de la CPU, el panel muestra el uso de lo
 
 ## Uso
 
-- Sitúa el puntero sobre la etiqueta o el valor de CPU o RAM para ver el uso actual y la gráfica de los últimos 60 segundos. La gráfica se actualiza cada segundo y se cierra al retirar el puntero.
+- Sitúa el puntero sobre el nombre o el valor de cualquier indicador visible en la barra de tareas para ver su valor actual y una gráfica de los últimos 60 segundos. La CPU, la RAM, la GPU, la VRAM y cada disco se muestran en porcentajes; la velocidad de LAN y Wi-Fi, en Mbps. Los intervalos sin mediciones aparecen como huecos en la línea. La gráfica se actualiza cada segundo y se cierra al retirar el puntero.
 - Haz clic con el botón derecho en el icono del área de notificación o en los indicadores para elegir qué se muestra, mantener el panel encima de otras ventanas, activar el inicio al entrar en Windows o cerrar la aplicación. Abre el historial desde el menú o con un doble clic: muestra unos cinco minutos de CPU, RAM, GPU y VRAM. No se guarda al salir.
 - **CPU/RAM/GPU/VRAM** muestran el uso; **Disk1, Disk2…**, el tiempo de actividad de cada disco físico; **LAN/WIFI**, la velocidad de transferencia en Mbps (si la interfaz está desconectada, aparece **--**).
 - Los indicadores de GPU dependen del hardware y del controlador. Si no se detecta una GPU compatible, se muestra **-** o **--** en GPU y VRAM, y el resto de los indicadores sigue funcionando.
