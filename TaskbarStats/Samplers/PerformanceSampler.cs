@@ -9,13 +9,11 @@ namespace TaskbarStats.Samplers;
 /// 存在しない環境でも動作する。
 /// 使用率・VRAM 使用量は Windows パフォーマンスカウンター（PDH）、
 /// VRAM 総量とアダプタ名は DXGI を使用する。
-/// PDH の VRAM カウンターが利用できない環境では
-/// IDXGIAdapter3::QueryVideoMemoryInfo にフォールバックする。
 /// </summary>
 public sealed class PerformanceSampler : IGpuSampler, IDisposable
 {
     private const string UtilizationPath = "\\GPU Engine(*)\\Utilization Percentage";
-    private const string VramPath = "\\GPU Process Memory(*)\\Committed Bytes";
+    private const string VramPath = "\\GPU Adapter Memory(*)\\Dedicated Usage";
 
     private const int PdhSuccess = 0;
     private const int PdhCstatusNewData = 1;
@@ -25,13 +23,6 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
     // IID_IDXGIFactory (Windows SDK dxgi.h)
     private static readonly Guid IidDxgiFactory = new("7B7166EC-21C7-44AE-B21A-C9AE321AE369");
-
-    // IID_IDXGIAdapter3 — QueryVideoMemoryInfo はこのインターフェースのメソッド。
-    // 呼び出す前に QueryInterface でサポートを確認する (vtable slot 14)。
-    private static readonly Guid IidDxgiAdapter3 = new("608C03ED-8B72-4232-8BD2-7A6DEA9AECEA");
-
-    // DXGI_MEMORY_SEGMENT_GROUP_LOCAL
-    private const uint DxgiMemorySegmentLocal = 0;
 
     private readonly object _gate = new();
     private IntPtr _hQuery;
@@ -43,10 +34,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
     private static int _pdhDiagLogged;
     private const int PdhDiagLimit = 8;
 
-    // QueryVideoMemoryInfo フォールバック用のアダプタ参照 (AddRef 済み)
-    private IntPtr _dxgiAdapter;
-    private bool _dxgiVramAvailable;
-    private bool _dxgiVramLogged;
+    private AmdSampler? _amd;
 
     // 対象アダプタの LUID プレフィックス。PDH インスタンス名は
     // luid_0xXXXXXXXX_0xYYYYYYYY_phys_0 の形をしており、複数 GPU 環境では
@@ -61,9 +49,9 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
     public static PerformanceSampler? TryCreate()
     {
+        var sampler = new PerformanceSampler();
         try
         {
-            var sampler = new PerformanceSampler();
             if (!sampler.Initialize())
             {
                 sampler.Dispose();
@@ -74,6 +62,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         }
         catch (Exception ex)
         {
+            sampler.Dispose();
             CrashLog.Write("gpu: performance sampler init failed", ex);
             return null;
         }
@@ -81,6 +70,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
     private bool Initialize()
     {
+        QueryAdapterInfo();
         int stOpen = PdhOpenQueryA(IntPtr.Zero, 0, out _hQuery);
         CrashLog.Write($"gpu: pdh open query=0x{stOpen:X8} h={(_hQuery == IntPtr.Zero ? "null" : "ok")}");
         if (stOpen != PdhSuccess || _hQuery == IntPtr.Zero)
@@ -92,13 +82,12 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         CrashLog.Write($"gpu: pdh add engine=0x{stEngine:X8} h={(_hEngine == IntPtr.Zero ? "null" : "ok")}");
         if (stEngine != PdhSuccess)
         {
-            PdhCloseQuery(_hQuery);
-            _hQuery = IntPtr.Zero;
-            return false;
+            _hEngine = IntPtr.Zero;
+            if (_amd == null) return false;
         }
 
         // VRAM カウンターは任意。利用不可でも使用率は取得できる。
-        // GPU Process Memory オブジェクトは起動直後にインスタンスが 0 個
+        // GPU Adapter Memory オブジェクトは起動直後にインスタンスが 0 個
         // のことがあり、add が失敗する (例: 0xC0000BB9)。一度 collect して
         // インスタンス列挙を促してからリトライする。
         int stVram = PdhAddEnglishCounterA(_hQuery, VramPath, IntPtr.Zero, out _hVram);
@@ -138,7 +127,6 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
             CrashLog.Write("gpu: pdh test read failed (no values)");
         }
 
-        QueryAdapterInfo();
         return true;
     }
 
@@ -165,11 +153,12 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
             if (PdhCollectQueryData(_hQuery) != PdhSuccess)
             {
+                _amd?.Enrich(snapshot);
                 return snapshot;
             }
 
             // VRAM カウンターが起動時に追加できなかった場合はここで再試行する。
-            // GPU Process Memory オブジェクトは GPU が使われてから
+            // GPU Adapter Memory オブジェクトは GPU が使われてから
             // インスタンスを持つことがあるため。上限を設けて無駄打ちを防ぐ。
             if (_hVram == IntPtr.Zero && _vramRetryCount < VramMaxRetries)
             {
@@ -203,32 +192,14 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
                 snapshot.VramUsedBytes = vramUsed;
             }
 
-            // PDH の VRAM カウンターが利用できない場合のフォールバック:
-            // QueryVideoMemoryInfo (IDXGIAdapter3, vtable slot 14)。
-            if (snapshot.VramUsedBytes is null
-                && _dxgiVramAvailable
-                && _dxgiAdapter != IntPtr.Zero
-                && TryQueryVideoMemory(_dxgiAdapter, out long dxgiUsage, out long dxgiReservation)
-                && dxgiReservation > 0)
-            {
-                snapshot.VramUsedBytes = Math.Min(dxgiUsage, dxgiReservation);
-                if (_vramTotalBytes <= 0)
-                {
-                    _vramTotalBytes = dxgiReservation;
-                }
-
-                if (!_dxgiVramLogged)
-                {
-                    _dxgiVramLogged = true;
-                    CrashLog.Write($"gpu: dxgi videomem sample ok usage={dxgiUsage / (1024 * 1024)}MiB reservation={dxgiReservation / (1024 * 1024)}MiB");
-                }
-            }
+            // DXGI QueryVideoMemoryInfo reports process usage, not adapter usage.
+            _amd?.Enrich(snapshot);
         }
 
         return snapshot;
     }
 
-    private static bool TryReadValues(IntPtr hCounter, out double[] values)
+    private bool TryReadValues(IntPtr hCounter, out double[] values)
     {
         values = Array.Empty<double>();
 
@@ -257,16 +228,26 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
             int stride = Marshal.SizeOf<PdhFmtCounterValueItem>();
             int count = Math.Min(itemCount, buffer.Length / stride);
-            var list = new List<double>(count);
+            var engines = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < count; i++)
             {
                 PdhFmtCounterValueItem item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(pinnedAddr + i * stride);
                 if (item.CStatus is PdhSuccess or PdhCstatusNewData)
                 {
-                    list.Add(item.DoubleValue);
+                    string name = Marshal.PtrToStringAnsi(item.szName) ?? "";
+                    if (_vramLuidPrefixes.Length > 0 &&
+                        !_vramLuidPrefixes.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    // Aggregate processes on the same physical engine before taking the busiest engine.
+                    int start = name.IndexOf("luid_", StringComparison.OrdinalIgnoreCase);
+                    string engine = start < 0 ? name : name[start..];
+                    if (double.IsFinite(item.DoubleValue))
+                        engines[engine] = engines.GetValueOrDefault(engine) + item.DoubleValue;
                 }
             }
-            values = list.ToArray();
+            values = engines.Values.Select(v => Math.Clamp(v, 0, 100)).ToArray();
+            if (values.Length == 0) return false;
 
             LogPdhDiag($"gpu: pdh read ok count={count} max={(count > 0 ? values.Max().ToString("0.#") : "n/a")}");
             return true;
@@ -331,7 +312,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
                 }
 
                 if (_vramLuidPrefixes.Length == 0
-                    || _vramLuidPrefixes.Any(p => name.Contains(p, StringComparison.Ordinal)))
+                    || _vramLuidPrefixes.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)))
                 {
                     sum += (long)item.DoubleValue;
                     matched++;
@@ -587,9 +568,9 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
                 return;
             }
 
-            long bestTotal = 0;
+            long bestTotal = -1;
             string bestName = string.Empty;
-            IntPtr bestAdapter = IntPtr.Zero;
+            bool bestIsAmd = false;
             string[] bestLuidPrefixes = Array.Empty<string>();
 
             for (uint ordinal = 0; ; ordinal++)
@@ -612,21 +593,14 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
                     if (descMaybe is { } desc)
                     {
                         long dedicated = (long)desc.DedicatedVideoMemory;
-                        if (dedicated > bestTotal)
+                        bool isAmd = desc.VendorId == 0x1002;
+                        if (desc.VendorId != 0x1414 && (isAmd && !bestIsAmd || isAmd == bestIsAmd && dedicated > bestTotal))
                         {
-                            // QueryVideoMemoryInfo 用にベストアダプタの参照を保持する。
-                            if (bestAdapter != IntPtr.Zero)
-                            {
-                                ReleaseCom(bestAdapter);
-                            }
-
-                            bestAdapter = adapter;
-                            AddRefCom(adapter);
+                            bestIsAmd = isAmd;
                             bestTotal = dedicated;
                             bestName = desc.AdapterName;
                             string p1 = $"luid_0x{desc.LuidHigh:X8}_0x{desc.LuidLow:X8}";
-                            string p2 = $"luid_0x{desc.LuidLow:X8}_0x{desc.LuidHigh:X8}";
-                            bestLuidPrefixes = p1 == p2 ? new[] { p1 } : new[] { p1, p2 };
+                            bestLuidPrefixes = [p1];
                         }
                     }
                 }
@@ -638,31 +612,13 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
             _vramTotalBytes = bestTotal;
             _adapterName = bestName;
-            _dxgiAdapter = bestAdapter;
+            if (bestIsAmd) _amd = AmdSampler.TryCreate(bestName);
             _vramLuidPrefixes = bestLuidPrefixes;
             if (bestLuidPrefixes.Length > 0)
             {
                 CrashLog.Write($"gpu: dxgi best luid=[{string.Join("; ", bestLuidPrefixes)}]");
             }
 
-            if (_dxgiAdapter != IntPtr.Zero)
-            {
-                if (IsAdapter3(_dxgiAdapter)
-                    && TryQueryVideoMemory(_dxgiAdapter, out long vmemUsage, out long vmemReservation))
-                {
-                    _dxgiVramAvailable = true;
-                    if (_vramTotalBytes <= 0 && vmemReservation > 0)
-                    {
-                        _vramTotalBytes = vmemReservation;
-                    }
-
-                    CrashLog.Write($"gpu: dxgi videomem ok usage={vmemUsage / (1024 * 1024)}MiB reservation={vmemReservation / (1024 * 1024)}MiB");
-                }
-                else
-                {
-                    CrashLog.Write("gpu: dxgi videomem unavailable (IDXGIAdapter3 not supported)");
-                }
-            }
         }
         catch (Exception ex)
         {
@@ -681,14 +637,12 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         return ((EnumAdaptersFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(EnumAdaptersFn)))(factory, ordinal, out adapter);
     }
 
-    private static DxgiAdapterDesc1? GetAdapterDesc(IntPtr adapter)
+    private static DxgiAdapterDesc? GetAdapterDesc(IntPtr adapter)
     {
-        // IDXGIAdapter1::GetDesc1 (vtable slot 10) fills DXGI_ADAPTER_DESC1, whose memory
-        // fields are SIZE_T (64-bit). Slot 8 (IDXGIAdapter::GetDesc) fills the v1 struct
-        // with 32-bit fields, which truncates e.g. 24 GiB of VRAM down to 0.
-        IntPtr fn = GetVtableSlot(adapter, 10);
-        var getDesc1 = (GetDesc1Fn)Marshal.GetDelegateForFunctionPointer(fn, typeof(GetDesc1Fn));
-        return getDesc1(adapter, out DxgiAdapterDesc1 desc) == 0 ? desc : null;
+        // EnumAdapters returns IDXGIAdapter. GetDesc uses SIZE_T even on the base interface.
+        IntPtr fn = GetVtableSlot(adapter, 8);
+        var getDesc = (GetDescFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(GetDescFn));
+        return getDesc(adapter, out DxgiAdapterDesc desc) == 0 ? desc : null;
     }
 
     private static void ReleaseCom(IntPtr comObject)
@@ -708,47 +662,6 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         return Marshal.ReadIntPtr(vtable, slot * IntPtr.Size);
     }
 
-    private static void AddRefCom(IntPtr comObject)
-    {
-        IntPtr fn = GetVtableSlot(comObject, 1);
-        ((AddRefFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(AddRefFn)))(comObject);
-    }
-
-    private static bool IsAdapter3(IntPtr adapter)
-    {
-        IntPtr fn = GetVtableSlot(adapter, 0);
-        var qi = (QueryInterfaceFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(QueryInterfaceFn));
-        Guid iid = IidDxgiAdapter3;
-        int hr = qi(adapter, ref iid, out IntPtr result);
-        if (hr != 0 || result == IntPtr.Zero)
-        {
-            return false;
-        }
-
-        ReleaseCom(result);
-        return true;
-    }
-
-    // IDXGIAdapter3::QueryVideoMemoryInfo (vtable slot 14)。
-    // DXGI_ADAPTER_DESC1 の GetDesc1 が slot 10 で動作していることと
-    // vtable の並び (adapter2: 11-13, adapter3: 14-16) から導かれる。
-    private static bool TryQueryVideoMemory(IntPtr adapter, out long usage, out long reservation)
-    {
-        usage = 0;
-        reservation = 0;
-
-        IntPtr fn = GetVtableSlot(adapter, 14);
-        var query = (QueryVideoMemoryInfoFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(QueryVideoMemoryInfoFn));
-        if (query(adapter, DxgiMemorySegmentLocal, out DxgiQueryVideoMemoryInfo info) != 0)
-        {
-            return false;
-        }
-
-        usage = (long)info.CurrentUsage;
-        reservation = (long)info.CurrentReservation;
-        return usage > 0 || reservation > 0;
-    }
-
     public void Dispose()
     {
         lock (_gate)
@@ -761,11 +674,8 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
                 _hVram = IntPtr.Zero;
             }
 
-            if (_dxgiAdapter != IntPtr.Zero)
-            {
-                ReleaseCom(_dxgiAdapter);
-                _dxgiAdapter = IntPtr.Zero;
-            }
+            _amd?.Dispose();
+            _amd = null;
         }
     }
 
@@ -778,9 +688,8 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         public double DoubleValue;
     }
 
-    // DXGI_ADAPTER_DESC1 (Windows SDK dxgi.h), 312 bytes. Returned by IDXGIAdapter1::GetDesc1.
     [StructLayout(LayoutKind.Sequential)]
-    private struct DxgiAdapterDesc1
+    private struct DxgiAdapterDesc
     {
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128, ArraySubType = UnmanagedType.U2)]
         public ushort[] NameChars;
@@ -793,7 +702,6 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
         public UIntPtr SharedSystemMemory;
         public uint LuidLow;
         public uint LuidHigh;
-        public uint Flags;
 
         public string AdapterName
         {
@@ -825,7 +733,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
     private delegate int EnumAdaptersFn(IntPtr self, uint ordinal, out IntPtr ppAdapter);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int GetDesc1Fn(IntPtr self, out DxgiAdapterDesc1 pDesc);
+    private delegate int GetDescFn(IntPtr self, out DxgiAdapterDesc pDesc);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate uint ReleaseFn(IntPtr self);
@@ -854,22 +762,4 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
     [DllImport("pdh.dll", CharSet = CharSet.Ansi, EntryPoint = "PdhEnumObjectItemsA")]
     private static extern int PdhEnumObjectItemsA(string? szDataSource, string? szMachineName, string szObjectName, IntPtr mszCounterList, ref int pcchCounterListLength, IntPtr mszInstanceList, ref int pcchInstanceListLength, int dwDetailLevel, int dwFlags);
 
-    // DXGI_QUERY_VIDEO_MEMORY_INFO (Windows SDK dxgi.h), 32 bytes
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DxgiQueryVideoMemoryInfo
-    {
-        public UIntPtr Budget;
-        public UIntPtr CurrentUsage;
-        public UIntPtr AvailableForReservation;
-        public UIntPtr CurrentReservation;
-    }
-
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate uint AddRefFn(IntPtr self);
-
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int QueryInterfaceFn(IntPtr self, ref Guid riid, out IntPtr ppvObject);
-
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int QueryVideoMemoryInfoFn(IntPtr self, uint segmentType, out DxgiQueryVideoMemoryInfo pVideoMemoryInfo);
 }

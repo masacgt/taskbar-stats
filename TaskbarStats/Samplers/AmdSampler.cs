@@ -1,290 +1,136 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using TaskbarStats.Utils;
 
 namespace TaskbarStats.Samplers;
 
-public sealed class AmdSampler : IGpuSampler
+// Windows supplies adapter-wide counters. ADL2 adds optional Radeon telemetry.
+internal sealed class AmdSampler : IDisposable
 {
-    private const string DllName = "atiadlxx.dll";
+    private const string Dll = "atiadlxx.dll";
+    private static readonly Allocate Allocator = AllocateMemory;
+    private IntPtr _context;
+    private int _index;
+    private bool _activity = true;
+    private bool _temperature = true;
 
-    private const int AdlOk = 0;
-    private const int AdlTempGpu = 2;
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate IntPtr Allocate(int bytes);
+
+    private static IntPtr AllocateMemory(int bytes)
+    {
+        try { return bytes > 0 ? Marshal.AllocHGlobal(bytes) : IntPtr.Zero; }
+        catch (OutOfMemoryException) { return IntPtr.Zero; }
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
-    private struct Adapter
+    private struct AdapterInfo
     {
-        public int AdapterIndex;
-        public int AdapterDriverIndex;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string AdapterName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string AdapterDescription;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DriverDescription;
+        public int Size, Index;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Udid;
+        public int Bus, Device, Function, Vendor;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Display;
+        public int Present, Exists;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Driver;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string DriverExt;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Pnp;
+        public int DisplayIndex;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct GpuUtilization
+    private struct Activity
     {
-        public int Gpu;
-        public int Vram;
-        public int Decode;
-        public int Encode;
+        public int Size, EngineClock, MemoryClock, Voltage, Percent, Level, Speed, Lanes, MaxLanes, Reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct VramInfo
+    private struct Temperature { public int Size, MilliCelsius; }
+
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Main_Control_Create(Allocate allocate, int connected, out IntPtr context);
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Main_Control_Destroy(IntPtr context);
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Adapter_NumberOfAdapters_Get(IntPtr context, out int count);
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Adapter_AdapterInfo_Get(IntPtr context, [In, Out] AdapterInfo[] adapters, int bytes);
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Overdrive5_CurrentActivity_Get(IntPtr context, int index, ref Activity activity);
+    [DllImport(Dll, ExactSpelling = true)]
+    private static extern int ADL2_Overdrive5_Temperature_Get(IntPtr context, int index, int controller, ref Temperature temp);
+
+    public static AmdSampler? TryCreate(string name)
     {
-        public ulong Total;
-        public ulong Used;
-        public ulong Free;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GpuMetrics
-    {
-        public int Clocks;
-        public int Power;
-        public int Temperature;
-        public GpuUtilization Utilization;
-        public int UtilizationClocks;
-        public int UtilizationTemperature;
-        public int Reserved;
-    }
-
-    [DllImport(DllName)]
-    private static extern int ADL2_Initialize();
-
-    [DllImport(DllName)]
-    private static extern int ADL2_Shutdown();
-
-    [DllImport(DllName)]
-    private static extern int ADL2_AdapterEnum(ref Adapter adapter, int index);
-
-    [DllImport(DllName)]
-    private static extern int ADL2_GPU_UtilizationGet(int adapterIndex, out GpuUtilization utilization);
-
-    [DllImport(DllName)]
-    private static extern int ADL2_VRAM_InfoGet(int adapterIndex, out VramInfo vram);
-
-    [DllImport(DllName)]
-    private static extern int ADL2_Temperature_Get(int adapterIndex, int type, out int temperature);
-
-    [DllImport(DllName)]
-    private static extern int ADL2_GPU_MetricsGet(int adapterIndex, out GpuMetrics metrics);
-
-    private readonly int _adapterIndex;
-    private readonly string _name;
-    private bool _shutdownCalled;
-
-    public string Vendor => "AMD";
-
-    static AmdSampler()
-    {
-        NativeLibrary.SetDllImportResolver(typeof(AmdSampler).Assembly, ResolveNativeLibrary);
-    }
-
-    private static IntPtr ResolveNativeLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (string.Equals(libraryName, DllName, StringComparison.OrdinalIgnoreCase))
+        var sampler = new AmdSampler();
+        try
         {
-            foreach (var candidate in CandidatePaths(DllName))
-            {
-                try
-                {
-                    if (File.Exists(candidate))
-                    {
-                        return NativeLibrary.Load(candidate);
-                    }
-                }
-                catch
-                {
-                }
-            }
+            if (sampler.Initialize(name)) return sampler;
+            CrashLog.Write("gpu: no matching ADL2 device, using Windows counters");
         }
-
-        return IntPtr.Zero;
+        catch (Exception ex)
+        {
+            CrashLog.Write("gpu: ADL2 unavailable, using Windows counters", ex);
+        }
+        sampler.Dispose();
+        return null;
     }
 
-    private static IEnumerable<string> CandidatePaths(string dllName)
+    private bool Initialize(string name)
     {
-        string systemDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
-        string fileRepo = Path.Combine(systemDir, "DriverStore", "FileRepository");
-        if (Directory.Exists(fileRepo))
+        if (ADL2_Main_Control_Create(Allocator, 1, out var context) != 0 || context == IntPtr.Zero)
+            return false;
+        _context = context;
+        if (ADL2_Adapter_NumberOfAdapters_Get(context, out int count) != 0 || count is < 1 or > 256)
+            return false;
+
+        var adapters = new AdapterInfo[count];
+        int size = Marshal.SizeOf<AdapterInfo>();
+        for (int i = 0; i < count; i++) adapters[i].Size = size;
+        if (ADL2_Adapter_AdapterInfo_Get(context, adapters, count * size) != 0) return false;
+        foreach (var adapter in adapters)
         {
-            foreach (var file in Directory.EnumerateFiles(fileRepo, dllName, SearchOption.AllDirectories))
-            {
-                yield return file;
-            }
-        }
-
-        string? programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (!string.IsNullOrEmpty(programFiles))
-        {
-            string amdDir = Path.Combine(programFiles, "AMD");
-            if (Directory.Exists(amdDir))
-            {
-                foreach (var file in Directory.EnumerateFiles(amdDir, dllName, SearchOption.AllDirectories))
-                {
-                    yield return file;
-                }
-            }
-        }
-    }
-
-    private AmdSampler(int adapterIndex, string name)
-    {
-        _adapterIndex = adapterIndex;
-        _name = name;
-    }
-
-    public static AmdSampler? TryCreate()
-    {
-        int initResult = ADL2_Initialize();
-        if (initResult != AdlOk)
-        {
-            CrashLog.Write($"gpu: ADL2_Initialize failed (code={initResult})", null);
-            return null;
-        }
-
-        int bestIndex = -1;
-        long bestVram = -1;
-        string bestName = string.Empty;
-
-        for (int index = 0; ; index++)
-        {
-            var adapter = new Adapter();
-            if (ADL2_AdapterEnum(ref adapter, index) != AdlOk)
-            {
-                break;
-            }
-
-            if (!GpuUtilizationSupported(adapter.AdapterIndex))
-            {
+            if (adapter.Present == 0 || !string.Equals(adapter.Name?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase))
                 continue;
-            }
-
-            if (TryGetVramTotal(adapter.AdapterIndex) is long total && total > bestVram)
-            {
-                bestVram = total;
-                bestIndex = adapter.AdapterIndex;
-                bestName = string.IsNullOrWhiteSpace(adapter.AdapterDescription)
-                    ? adapter.AdapterName ?? string.Empty
-                    : adapter.AdapterDescription;
-            }
+            _index = adapter.Index;
+            CrashLog.Write($"gpu: ADL2 {name} index={_index}");
+            return true;
         }
-
-        if (bestIndex < 0)
-        {
-            CrashLog.Write("gpu: no AMD adapter with utilization support", null);
-            ADL2_Shutdown();
-            return null;
-        }
-
-        return new AmdSampler(bestIndex, string.IsNullOrWhiteSpace(bestName) ? "AMD GPU" : bestName.Trim());
+        return false;
     }
 
-    public GpuSnapshot Sample()
+    public void Enrich(GpuSnapshot sample)
     {
-        var snapshot = new GpuSnapshot
+        if (_activity)
         {
-            Name = _name,
-            Vendor = Vendor,
-        };
-
-        try
-        {
-            if (ADL2_GPU_UtilizationGet(_adapterIndex, out GpuUtilization utilization) == AdlOk)
+            try
             {
-                snapshot.UtilizationPercent = Math.Clamp(utilization.Gpu, 0, 100);
+                var data = new Activity { Size = Marshal.SizeOf<Activity>() };
+                if (ADL2_Overdrive5_CurrentActivity_Get(_context, _index, ref data) == 0)
+                {
+                    if (data.EngineClock > 0) sample.ClockMHz = data.EngineClock / 100;
+                    if (data.Percent is >= 0 and <= 100) sample.UtilizationPercent ??= data.Percent;
+                }
             }
+            catch (EntryPointNotFoundException) { _activity = false; }
         }
-        catch (Exception ex) when (IsNativeFailure(ex))
+        if (_temperature)
         {
-        }
-
-        try
-        {
-            if (ADL2_VRAM_InfoGet(_adapterIndex, out VramInfo vram) == AdlOk)
+            try
             {
-                snapshot.VramTotalBytes = (long)vram.Total;
-                snapshot.VramUsedBytes = (long)vram.Used;
+                var data = new Temperature { Size = Marshal.SizeOf<Temperature>() };
+                if (ADL2_Overdrive5_Temperature_Get(_context, _index, 0, ref data) == 0
+                    && data.MilliCelsius is > 0 and < 150000)
+                    sample.TemperatureC = data.MilliCelsius / 1000;
             }
+            catch (EntryPointNotFoundException) { _temperature = false; }
         }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-        }
-
-        try
-        {
-            if (ADL2_Temperature_Get(_adapterIndex, AdlTempGpu, out int temperature) == AdlOk
-                && temperature > 0 && temperature < 150)
-            {
-                snapshot.TemperatureC = temperature;
-            }
-        }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-        }
-
-        try
-        {
-            if (ADL2_GPU_MetricsGet(_adapterIndex, out GpuMetrics metrics) == AdlOk
-                && metrics.Clocks > 0 && metrics.Clocks < 5000)
-            {
-                snapshot.ClockMHz = metrics.Clocks;
-            }
-        }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-        }
-
-        return snapshot;
     }
 
     public void Dispose()
     {
-        if (_shutdownCalled)
-        {
-            return;
-        }
-
-        _shutdownCalled = true;
-        try
-        {
-            ADL2_Shutdown();
-        }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-        }
+        if (_context == IntPtr.Zero) return;
+        try { ADL2_Main_Control_Destroy(_context); }
+        catch (Exception ex) { CrashLog.Write("gpu: ADL2 cleanup failed", ex); }
+        _context = IntPtr.Zero;
     }
-
-    private static bool GpuUtilizationSupported(int adapterIndex)
-    {
-        try
-        {
-            return ADL2_GPU_UtilizationGet(adapterIndex, out _) == AdlOk;
-        }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-            return false;
-        }
-    }
-
-    private static long? TryGetVramTotal(int adapterIndex)
-    {
-        try
-        {
-            if (ADL2_VRAM_InfoGet(adapterIndex, out VramInfo vram) == AdlOk)
-            {
-                return (long)vram.Total;
-            }
-        }
-        catch (Exception ex) when (IsNativeFailure(ex))
-        {
-        }
-
-        return null;
-    }
-
-    private static bool IsNativeFailure(Exception exception)
-        => exception is DllNotFoundException or EntryPointNotFoundException or System.ComponentModel.Win32Exception;
 }

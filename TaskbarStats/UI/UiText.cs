@@ -19,6 +19,10 @@ internal static class UiText
             ? $"自動実行: {(enabled ? "ON" : "OFF")}" 
             : $"Startup: {(enabled ? "ON" : "OFF")}";
 
+    public static string StartupFailed => IsJapanese
+        ? "自動実行の登録を確認できませんでした。ログフォルダーの crash.log を確認してください。"
+        : "Could not verify the startup entry. Check crash.log in the log folder.";
+
     public static string Exit => IsJapanese ? "終了" : "Exit";
     public static string ResetSettings => IsJapanese ? "設定を初期化" : "Reset settings";
     public static string OpenLogFolder => IsJapanese ? "ログフォルダーを開く" : "Open log folder";

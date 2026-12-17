@@ -20,7 +20,8 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             CrashLog.Write("未処理例外(プロセス終了)", e.ExceptionObject as Exception);
 
-        CrashLog.Write("起動", null);
+        CrashLog.Write($"起動 {Application.ProductVersion} pid={Environment.ProcessId} path={Environment.ProcessPath}");
+        Application.ApplicationExit += (_, _) => CrashLog.Write("application exit");
         using var trayApp = new TrayApp();
         Application.Run(trayApp.Owner);
     }

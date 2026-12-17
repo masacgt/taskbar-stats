@@ -60,7 +60,9 @@ public static class SettingsStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings, JsonOptions));
+            string temp = SettingsPath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
+            File.Move(temp, SettingsPath, overwrite: true);
         }
         catch (Exception ex)
         {

@@ -2,7 +2,7 @@
 
 [日本語](README.md) | [English](README.en.md)
 
-Version 1.3.0
+Version 1.3.1
 
 Windowsのタスクバー右端に、CPU・メモリ・GPU・ディスク・ネットワークの状態を常時表示する軽量なシステムモニターです。
 
@@ -22,11 +22,7 @@ Windowsのタスクバー右端に、CPU・メモリ・GPU・ディスク・ネ�
 
 最新版は[Releasesページ](https://github.com/masacgt/taskbar-stats/releases)からダウンロードできます。
 
-| ファイル | 用途 |
-|---|---|
-| [ZIP版](https://github.com/masacgt/taskbar-stats/releases/download/v1.3.0/taskbar-stats-v1.3.0-win-x64.zip) | EXEと必要なファイルをまとめた通常版。展開して使用します。 |
-| [単体EXE版](https://github.com/masacgt/taskbar-stats/releases/download/v1.3.0/TaskbarStats-v1.3.0-win-x64.exe) | 1ファイルで起動できます。持ち運びに便利です。 |
-| [最新版を表示](https://github.com/masacgt/taskbar-stats/releases/latest) | 今後の最新版を確認できます。 |
+リリースの「Assets」からZIP版または単体EXE版を選んでください。SHA256SUMS.txt がある場合は、ダウンロードしたファイルのSHA-256と照合できます。
 
 ZIP版と単体EXE版は自己完結型です。実行するPCに.NET 8 Runtimeを別途インストールする必要はありません。
 
@@ -81,13 +77,7 @@ Windows SmartScreenが表示された場合は、配布元とファイル名を�
 
 ## GPU対応
 
-| GPU | 使用率 | VRAM | 温度 | クロック |
-|---|---:|---:|---:|---:|
-| NVIDIA | ○ | ○ | ○ | ○ |
-| AMD | ○ | ○ | ○ | ○ |
-| その他 | ○ | ○ | - | - |
-
-NVIDIAではNVAPI、AMDではADL2を優先して使用します。メーカーAPIを利用できない場合は、WindowsのPerformance Data Helper（PDH）とDXGIを使用してGPU使用率とVRAMを取得します。
+Radeonの使用率と専用メモリはWindowsのパフォーマンスカウンターとDXGIを使って取得します。対応ドライバーではAMD ADL2でクロックと温度も取得できます。Windowsのカウンターを使う場合はRadeonを優先し、同じ優先度では専用メモリが最大のGPUを選択します。
 
 GPUが検出できない環境でも、CPU・RAM・ディスク・LAN・WIFIの表示は利用できます。GPUとVRAMは`-`または`--`で表示されます。
 

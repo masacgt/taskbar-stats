@@ -28,6 +28,8 @@ public static class CrashLog
             lock (Lock)
             {
                 Directory.CreateDirectory(dir);
+                if (File.Exists(path) && new FileInfo(path).Length >= 4 * 1024 * 1024)
+                    File.Move(path, path + ".previous", overwrite: true);
                 File.AppendAllText(path, entry);
             }
         }

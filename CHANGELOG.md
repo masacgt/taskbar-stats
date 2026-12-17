@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.1
+
+- Repair a missing TaskbarStats startup target on manual launch and report registration failures.
+- Prevent overlapping samples and shutdown races. Improve settings writes and diagnostics.
+- Update Radeon utilization and dedicated memory monitoring. Temperature and clock depend on driver support.
+- Retry GPU detection after 30 seconds on repeated failures.
+
 ## v1.3.0
 
 - Added automatic UI language selection based on the Windows display language: Japanese for `ja-*`, English otherwise.

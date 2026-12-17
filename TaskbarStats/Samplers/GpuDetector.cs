@@ -15,22 +15,9 @@ public static class GpuDetector
                 return nvidia;
             }
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            CrashLog.Write("gpu detect: nvapi.dll load failed", ex);
-        }
-
-        try
-        {
-            if (AmdSampler.TryCreate() is { } amd)
-            {
-                CrashLog.Write($"gpu detect: {amd.Vendor}", null);
-                return amd;
-            }
-        }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
-        {
-            CrashLog.Write("gpu detect: atiadlxx.dll load failed", ex);
+            CrashLog.Write($"gpu: NVAPI unavailable ({ex.GetType().Name})");
         }
 
         try

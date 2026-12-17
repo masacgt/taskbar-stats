@@ -33,7 +33,13 @@ public sealed class TrayApp : IDisposable
     private readonly System.Timers.Timer _timer;
     private readonly CpuSampler _cpuSampler = new();
     private readonly RamSampler _ramSampler = new();
-    private readonly IGpuSampler? _gpuSampler;
+    private IGpuSampler? _gpuSampler;
+    private readonly object _sampleGate = new();
+    private volatile bool _stopping;
+    private int _gpuFailures;
+    private long _retryGpuAt;
+    private int _sampleFailures;
+    private int _pendingUpdate;
     private readonly DiskSampler? _diskSampler;
     private readonly NetSampler _netSampler = new();
     private readonly StatsHistory _history = new();
@@ -53,8 +59,8 @@ public sealed class TrayApp : IDisposable
 
     public TrayApp()
     {
-        _hiddenLabels = new HashSet<string>(_settings.HiddenLabels, StringComparer.Ordinal);
-        _gpuSampler = GpuDetector.Create();
+        _hiddenLabels = new HashSet<string>(_settings.HiddenLabels ?? [], StringComparer.Ordinal);
+
         _diskSampler = DiskSampler.TryCreate();
         _currentIcon = IconFactory.Create(LoadLevelClassifier.GetLevel(0), 0);
 
@@ -87,6 +93,8 @@ public sealed class TrayApp : IDisposable
         menu.Items.Add(UiText.Exit, null, (_, _) => Exit());
         _notifyIcon.ContextMenuStrip = menu;
         RebuildLabelMenu();
+        if (!AutoStart.RepairMissingTarget())
+            ShowStartupFailure();
         RefreshAutoStartLabel();
 
         _label = new StatsLabel();
@@ -109,21 +117,30 @@ public sealed class TrayApp : IDisposable
 
     private void OnTick(object? sender, System.Timers.ElapsedEventArgs e)
     {
-        SystemStatsSample sample;
+        if (_stopping || !Monitor.TryEnter(_sampleGate))
+            return;
         try
         {
-            sample = BuildSample();
+            if (_stopping || Volatile.Read(ref _pendingUpdate) != 0)
+                return;
+            SampleAndPost();
+            _sampleFailures = 0;
         }
         catch (Exception ex)
         {
-            if (_tickCount++ == 0)
-            {
-                CrashLog.Write("BuildSample failed", ex);
-            }
-
-            return;
+            Interlocked.Exchange(ref _pendingUpdate, 0);
+            if (!_stopping && _sampleFailures++ % 60 == 0)
+                CrashLog.Write("sample or dispatch failed", ex);
         }
+        finally
+        {
+            Monitor.Exit(_sampleGate);
+        }
+    }
 
+    private void SampleAndPost()
+    {
+        var sample = BuildSample();
         if (_tickCount++ == 0)
         {
             CrashLog.Write(
@@ -141,18 +158,65 @@ public sealed class TrayApp : IDisposable
             return;
         }
 
+        Interlocked.Exchange(ref _pendingUpdate, 1);
         _label.BeginInvoke(() =>
         {
-            _history.Add(sample);
-            UpdateUi(sample);
+            try
+            {
+                if (_stopping) return;
+                _history.Add(sample);
+                UpdateUi(sample);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("display update failed", ex);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _pendingUpdate, 0);
+            }
         });
+    }
+
+    private GpuSnapshot? SampleGpu()
+    {
+        if (Environment.TickCount64 < _retryGpuAt) return null;
+        GpuSnapshot? sample = null;
+        try
+        {
+            _gpuSampler ??= GpuDetector.Create();
+            sample = _gpuSampler?.Sample();
+            if (sample?.UtilizationPercent != null)
+            {
+                _gpuFailures = 0;
+                return sample;
+            }
+            if (_gpuSampler != null && ++_gpuFailures < 5) return sample;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("gpu: sampling failed", ex);
+        }
+
+        _retryGpuAt = Environment.TickCount64 + 30000;
+        _gpuFailures = 0;
+        ReleaseGpu();
+        CrashLog.Write("gpu: retry in 30 seconds");
+        return sample;
+    }
+
+    private void ReleaseGpu()
+    {
+        try { _gpuSampler?.Dispose(); }
+        catch (Exception ex) { CrashLog.Write("gpu: cleanup failed", ex); }
+        _gpuSampler = null;
     }
 
     private SystemStatsSample BuildSample()
     {
         double cpu = _cpuSampler.Sample();
         (long ramTotal, long ramAvailable) = _ramSampler.Sample();
-        GpuSnapshot? gpu = _gpuSampler?.Sample();
+        GpuSnapshot? gpu = SampleGpu();
         double[]? disks = _diskSampler?.Sample();
         (double? lanMbps, double? wifiMbps) = _netSampler.Sample();
 
@@ -216,9 +280,13 @@ public sealed class TrayApp : IDisposable
 
     private void ToggleAutoStart()
     {
-        AutoStart.SetEnabled(!AutoStart.IsEnabled());
+        if (!AutoStart.SetEnabled(!AutoStart.IsEnabled()))
+            ShowStartupFailure();
         RefreshAutoStartLabel();
     }
+
+    private static void ShowStartupFailure() =>
+        MessageBox.Show(UiText.StartupFailed, "TaskbarStats", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
     private void ResetSettings()
     {
@@ -234,13 +302,14 @@ public sealed class TrayApp : IDisposable
         _settings.HistoryY = null;
         _settings.HistoryWidth = null;
         _settings.HistoryHeight = null;
-        AutoStart.SetEnabled(false);
+        bool startupReset = AutoStart.SetEnabled(false);
         _alwaysOnTopItem.Checked = true;
         _alwaysOnTopItem.Text = UiText.AlwaysOnTop(true);
         _label.SetAlwaysOnTop(true);
         RebuildLabelMenu();
         RefreshAutoStartLabel();
         SaveSettings();
+        if (!startupReset) { ShowStartupFailure(); return; }
         MessageBox.Show(UiText.ResetDone, UiText.ResetConfirmTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
@@ -299,6 +368,7 @@ public sealed class TrayApp : IDisposable
     private void Exit()
     {
         SaveSettings();
+        _stopping = true;
         _timer.Stop();
         _historyForm?.Close();
         _label.Close();
@@ -374,13 +444,17 @@ public sealed class TrayApp : IDisposable
 
     public void Dispose()
     {
+        _stopping = true;
         _timer.Stop();
         _timer.Dispose();
         _label.Dispose();
         _notifyIcon.Dispose();
         _historyForm?.Dispose();
-        _gpuSampler?.Dispose();
-        _diskSampler?.Dispose();
+        lock (_sampleGate)
+        {
+            ReleaseGpu();
+            _diskSampler?.Dispose();
+        }
         if (_currentIcon is not null)
         {
             DestroyIcon(_currentIcon.Handle);

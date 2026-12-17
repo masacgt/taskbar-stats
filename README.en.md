@@ -2,7 +2,7 @@
 
 [日本語](README.md) | [English](README.en.md)
 
-Version 1.3.0
+Version 1.3.1
 
 TaskbarStats is a lightweight Windows system monitor that continuously displays CPU, memory, GPU, disk, and network status at the right side of the taskbar.
 
@@ -22,11 +22,7 @@ Context menu and metric selection:
 
 Download the latest version from the [Releases page](https://github.com/masacgt/taskbar-stats/releases).
 
-| File | Use |
-|---|---|
-| [ZIP package](https://github.com/masacgt/taskbar-stats/releases/download/v1.3.0/taskbar-stats-v1.3.0-win-x64.zip) | Standard package containing the EXE and required files. Extract it before use. |
-| [Standalone EXE](https://github.com/masacgt/taskbar-stats/releases/download/v1.3.0/TaskbarStats-v1.3.0-win-x64.exe) | Starts from a single file and is convenient to carry. |
-| [Latest release](https://github.com/masacgt/taskbar-stats/releases/latest) | Opens the latest available release. |
+Choose the ZIP or standalone EXE under Assets. Check the SHA-256 digest against SHA256SUMS.txt when available.
 
 The ZIP package and standalone EXE are self-contained. .NET 8 Runtime does not need to be installed separately.
 
@@ -81,13 +77,7 @@ Metric labels such as CPU, RAM, GPU, LAN, and WIFI are shared across both langua
 
 ## GPU support
 
-| GPU | Utilization | VRAM | Temperature | Clock |
-|---|---:|---:|---:|---:|
-| NVIDIA | Yes | Yes | Yes | Yes |
-| AMD | Yes | Yes | Yes | Yes |
-| Other | Yes | Yes | No | No |
-
-TaskbarStats uses NVAPI for NVIDIA and ADL2 for AMD when available. If the vendor API cannot be loaded, it falls back to Windows Performance Data Helper (PDH) and DXGI for GPU utilization and VRAM.
+Radeon uses Windows counters and DXGI for utilization and dedicated memory. On supported drivers, AMD ADL2 can also provide clock and temperature. In the Windows counter path, Radeon takes priority, then the adapter with the most dedicated memory.
 
 CPU, RAM, disk, LAN, and WIFI monitoring continue to work when no supported GPU is detected. GPU and VRAM are shown as `-` or `--`.
 
