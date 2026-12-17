@@ -10,6 +10,10 @@ The display updates every second. Use the tray icon context menu to select displ
 
 ## Screenshots
 
+TaskbarStats v1.3.2 with the pointer over CPU: the pop-up shows the last 60 seconds of CPU usage while the taskbar metrics stay visible.
+
+![TaskbarStats v1.3.2: a 60-second CPU usage graph above the taskbar metrics](docs/images/taskbarstats-v1.3.2.png)
+
 Normal display:
 
 ![TaskbarStats normal display](docs/images/taskbar-stats.jpg)

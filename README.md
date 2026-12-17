@@ -10,6 +10,10 @@ Windowsのタスクバー右端に、CPU・メモリ・GPU・ディスク・ネ�
 
 ## スクリーンショット
 
+v1.3.2で、タスクバーのCPUにマウスを重ねたときの表示です。直近60秒のCPU使用率のグラフと、タスクバーの各指標を確認できます。
+
+![TaskbarStats v1.3.2：直近60秒のCPU使用率グラフとタスクバーの各指標](docs/images/taskbarstats-v1.3.2.png)
+
 通常表示:
 
 ![TaskbarStats 通常表示](docs/images/taskbar-stats.jpg)
