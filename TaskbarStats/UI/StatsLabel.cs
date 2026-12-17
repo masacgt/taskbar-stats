@@ -2,27 +2,28 @@ using TaskbarStats.Models;
 
 namespace TaskbarStats.UI;
 
-/// <summary>
-/// タスクバー上の右端に使用率を表示する小さな常時ラベル。
-/// 非アクティブ + ツールウィンドウなのでタスクバー/Alt-Tabに出ない。
-/// </summary>
+/// <summary>A non-activating metrics strip beside the taskbar.</summary>
 public sealed class StatsLabel : Form
 {
     private const int WsExNoActivate = 0x08000000;
     private const int WsExToolWindow = 0x00000080;
-
     private const int MarginRight = 12;
     private const int MarginBottom = 6;
     private const int LabelHeight = 22;
-    private const int PaddingLeft = 8;
-    private const int PaddingRight = 8;
+    private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine
+        | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
 
-    private string _text = "CPU  --%  RAM  --%  GPU  --%  VRAM  --%  LAN  --Mbps  WIFI --Mbps";
+    private readonly record struct Segment(string Label, string Text);
+    private readonly record struct PlacedSegment(Segment Segment, Rectangle Bounds);
 
     private readonly StatsHistory _history;
     private readonly HoverGraph _graph = new();
-    private Rectangle _cpuBounds;
-    private Rectangle _ramBounds;
+    private Segment[] _segments =
+    [
+        new("CPU", "CPU  --%"), new("RAM", "RAM  --%"), new("GPU", "GPU  --%"),
+        new("VRAM", "VRAM  --%"), new("LAN", "LAN   --"), new("WIFI", "WIFI   --"),
+    ];
+    private PlacedSegment[] _placed = [];
     private bool _inside;
 
     public StatsLabel(StatsHistory history)
@@ -36,8 +37,8 @@ public sealed class StatsLabel : Form
         BackColor = Color.FromArgb(12, 12, 12);
         ForeColor = Color.FromArgb(240, 240, 240);
         Font = new Font("Consolas", 8.25f, FontStyle.Bold);
-        Text = _text;
-        Size = Measure(_text);
+        Text = string.Join("  ", _segments.Select(segment => segment.Text));
+        MeasureSegments();
         Location = ComputeLocation();
         DoubleBuffered = true;
     }
@@ -54,16 +55,26 @@ public sealed class StatsLabel : Form
         }
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        MeasureSegments();
+        Location = ComputeLocation();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        MeasureSegments();
+        Location = ComputeLocation();
+        if (_inside) UpdateGraph(PointToClient(Cursor.Position));
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        TextRenderer.DrawText(
-            e.Graphics,
-            _text,
-            Font,
-            ClientRectangle,
-            ForeColor,
-            TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+        foreach (var placed in _placed)
+            TextRenderer.DrawText(e.Graphics, placed.Segment.Text, Font, placed.Bounds, ForeColor, TextFlags);
     }
 
     protected override void OnShown(EventArgs e)
@@ -76,14 +87,16 @@ public sealed class StatsLabel : Form
     {
         try
         {
-            string text = StatsFormatter.BuildSummary(sample, labels);
-            _text = text;
-            Text = text;
-            Size = Measure(_text);
+            Segment[] next = labels.Select(label => new Segment(label, StatsFormatter.FormatSegment(sample, label))).ToArray();
+            if (!_segments.SequenceEqual(next))
+            {
+                _segments = next;
+                Text = string.Join("  ", next.Select(segment => segment.Text));
+                MeasureSegments();
+                Invalidate();
+            }
+
             Location = ComputeLocation();
-            _cpuBounds = MetricBounds("CPU", sample);
-            _ramBounds = MetricBounds("RAM", sample);
-            Invalidate();
             if (_inside) UpdateGraph(PointToClient(Cursor.Position));
         }
         catch (Exception ex)
@@ -92,18 +105,29 @@ public sealed class StatsLabel : Form
         }
     }
 
-    private Rectangle MetricBounds(string metric, SystemStatsSample sample)
+    private void MeasureSegments()
     {
-        // Include the leading separator in the search so RAM cannot match VRAM.
-        int start = 0;
-        if (!_text.StartsWith(metric + " ", StringComparison.Ordinal))
+        using var surface = IsHandleCreated ? CreateGraphics() : null;
+        int WidthOf(string text) => surface is null
+            ? TextRenderer.MeasureText(text, Font, Size.Empty, TextFlags).Width
+            : TextRenderer.MeasureText(surface, text, Font, Size.Empty, TextFlags).Width;
+
+        // Measure internal spaces: trailing spaces alone are not measured consistently by GDI.
+        int gap = WidthOf("0  0") - WidthOf("00");
+        int height = LogicalToDeviceUnits(LabelHeight);
+        int x = 0;
+        var placed = new PlacedSegment[_segments.Length];
+        for (int i = 0; i < _segments.Length; i++)
         {
-            int separator = _text.IndexOf("  " + metric + " ", StringComparison.Ordinal);
-            if (separator < 0) return Rectangle.Empty;
-            start = separator + 2;
+            var segment = _segments[i];
+            if (i > 0) x += gap;
+            int width = WidthOf(segment.Text);
+            placed[i] = new(segment, new Rectangle(x, 0, width, height));
+            x += width;
         }
-        int end = start + metric.Length + 1 + StatsFormatter.FormatValue(sample, metric).Length;
-        return Rectangle.FromLTRB(TextWidth(_text[..start]), 0, TextWidth(_text[..end]), ClientSize.Height);
+
+        _placed = placed;
+        ClientSize = new Size(x + LogicalToDeviceUnits(16), height);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -120,16 +144,19 @@ public sealed class StatsLabel : Form
         base.OnMouseLeave(e);
     }
 
+    private PlacedSegment? HitTest(Point point)
+    {
+        foreach (var segment in _placed)
+            if (segment.Bounds.Contains(point)) return segment;
+        return null;
+    }
+
     private void UpdateGraph(Point point)
     {
-        bool cpu = _cpuBounds.Contains(point);
-        if (!cpu && !_ramBounds.Contains(point))
-        {
+        if (HitTest(point) is { } hit && HoverMetric.ForLabel(hit.Segment.Label) is { } metric)
+            _graph.Present(this, RectangleToScreen(hit.Bounds), metric, _history);
+        else
             _graph.Hide();
-            return;
-        }
-
-        _graph.Present(this, RectangleToScreen(cpu ? _cpuBounds : _ramBounds), cpu, _history);
     }
 
     protected override void Dispose(bool disposing)
@@ -142,20 +169,13 @@ public sealed class StatsLabel : Form
     {
         TopMost = enabled;
         _graph.TopMost = enabled;
-        if (enabled)
-        {
-            BringToFront();
-        }
+        if (enabled) BringToFront();
     }
 
     private Point ComputeLocation()
     {
         var wa = SystemInformation.WorkingArea;
-        return new Point(wa.Right - Width - MarginRight, wa.Bottom - LabelHeight - MarginBottom);
+        return new Point(Math.Max(wa.Left, wa.Right - Width - LogicalToDeviceUnits(MarginRight)),
+            wa.Bottom - Height - LogicalToDeviceUnits(MarginBottom));
     }
-
-    private int TextWidth(string text) =>
-        TextRenderer.MeasureText(text, Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
-
-    private Size Measure(string text) => new(TextWidth(text) + PaddingLeft + PaddingRight, LabelHeight);
 }

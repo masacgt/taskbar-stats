@@ -18,18 +18,20 @@ public sealed class CpuSampler
     private long? _prevIdle;
     private long? _prevTotal;
 
-    public double Sample()
+    public double? Sample()
     {
         if (!GetSystemTimes(out FileTime idle, out FileTime kernel, out FileTime user))
         {
-            return 0.0;
+            _prevIdle = _prevTotal = null;
+            return null;
         }
 
         long idleTicks = ToTicks(idle);
         long totalTicks = ToTicks(kernel) + ToTicks(user);
 
         double? percent = null;
-        if (_prevIdle is long prevIdle && _prevTotal is long prevTotal)
+        if (_prevIdle is long prevIdle && _prevTotal is long prevTotal
+            && idleTicks >= prevIdle && totalTicks > prevTotal && idleTicks - prevIdle <= totalTicks - prevTotal)
         {
             percent = CpuMath.CalculatePercent(prevIdle, prevTotal, idleTicks, totalTicks);
         }
@@ -37,7 +39,7 @@ public sealed class CpuSampler
         _prevIdle = idleTicks;
         _prevTotal = totalTicks;
 
-        return percent ?? 0.0;
+        return percent;
     }
 
     private static long ToTicks(FileTime value) => ((long)value.High << 32) | value.Low;

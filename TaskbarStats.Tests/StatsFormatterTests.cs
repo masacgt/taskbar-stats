@@ -11,11 +11,11 @@ public class StatsFormatterTests
     {
         Assert.Equal(
             new[] { "CPU", "RAM", "GPU", "VRAM", "Disk1", "Disk2", "LAN", "WIFI" },
-            StatsFormatter.BuildLabelOrder(2));
+            StatsFormatter.BuildLabelOrder(new[] { 0, 1 }));
 
         Assert.Equal(
             new[] { "CPU", "RAM", "GPU", "VRAM", "LAN", "WIFI" },
-            StatsFormatter.BuildLabelOrder(0));
+            StatsFormatter.BuildLabelOrder(Array.Empty<int>()));
     }
 
     [Theory]
@@ -61,12 +61,12 @@ public class StatsFormatterTests
             RamAvailableBytes = 16L * 1073741824,
             GpuPercent = 99.6,
             GpuName = "RTX 3090",
-            DiskBusyPercents = new[] { 5.0, 80.0 },
+            DiskBusyPercents = new Dictionary<int, double?> { [0] = 5.0, [1] = 80.0 },
             LanMbps = 940.2,
             WifiMbps = 120.4,
         };
 
-        string summary = StatsFormatter.BuildSummary(sample, StatsFormatter.BuildLabelOrder(2));
+        string summary = StatsFormatter.BuildSummary(sample, StatsFormatter.BuildLabelOrder(new[] { 0, 1 }));
 
         Assert.Equal(
             "CPU  12%  RAM  50%  GPU 100%  VRAM  --%  Disk1   5%  Disk2  80%  LAN  940Mbps  WIFI  120Mbps",

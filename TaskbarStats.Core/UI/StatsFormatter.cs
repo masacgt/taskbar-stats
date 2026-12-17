@@ -12,13 +12,13 @@ public static class StatsFormatter
     public const string LanLabel = "LAN";
     public const string WifiLabel = "WIFI";
 
-    /// <summary>ラベルの標準順序: CPU, RAM, GPU, VRAM, Disk1..N, LAN, WIFI。</summary>
-    public static string[] BuildLabelOrder(int diskCount)
+    /// <summary>CPU, RAM, GPU, VRAM, physical disks, LAN, WIFI.</summary>
+    public static string[] BuildLabelOrder(IEnumerable<int> physicalDiskNumbers)
     {
         var list = new List<string> { "CPU", "RAM", "GPU", "VRAM" };
-        for (int i = 1; i <= diskCount; i++)
+        foreach (int number in physicalDiskNumbers.Distinct().Order())
         {
-            list.Add($"Disk{i}");
+            if (number >= 0 && number < int.MaxValue) list.Add($"Disk{number + 1}");
         }
 
         list.Add(LanLabel);
@@ -34,31 +34,18 @@ public static class StatsFormatter
     public static string FormatMbits(double? value)
         => value is { } v ? NetMath.ClampMbps(v).ToString().PadLeft(4) : "  --";
 
-    public static string FormatValue(SystemStatsSample sample, string label) => label switch
+    public static string FormatValue(SystemStatsSample sample, string label)
     {
-        "CPU" => FormatPercent(sample.CpuPercent),
-        "RAM" => FormatPercent(sample.RamPercent),
-        "GPU" => FormatPercent(sample.GpuPercent),
-        "VRAM" => FormatPercent(sample.VramPercent),
-        LanLabel => FormatNetwork(sample.LanMbps),
-        WifiLabel => FormatNetwork(sample.WifiMbps),
-        _ when TryGetDiskNumber(label, out int number)
-            && sample.DiskBusyPercents is { } disks
-            && number - 1 < disks.Length
-            => FormatPercent(disks[number - 1]),
-        _ => FormatPercent(null),
-    };
+        HoverMetric? metric = HoverMetric.ForLabel(label);
+        double? value = metric?.Read(sample);
+        return metric is { IsNetwork: true } ? FormatNetwork(value) : FormatPercent(value);
+    }
+
+    public static string FormatSegment(SystemStatsSample sample, string label)
+        => $"{label} {FormatValue(sample, label)}";
 
     public static string BuildSummary(SystemStatsSample sample, string[] visibleLabels)
-    {
-        var parts = new List<string>(visibleLabels.Length);
-        foreach (string label in visibleLabels)
-        {
-            parts.Add($"{label} {FormatValue(sample, label)}");
-        }
-
-        return string.Join("  ", parts);
-    }
+        => string.Join("  ", visibleLabels.Select(label => FormatSegment(sample, label)));
 
     public static string BuildTooltip(SystemStatsSample sample, string[] visibleLabels)
     {
@@ -67,17 +54,20 @@ public static class StatsFormatter
 
         foreach (string label in visibleLabels)
         {
+            double? metricValue = HoverMetric.ForLabel(label)?.Read(sample);
             switch (label)
             {
                 case "CPU":
-                    lines.Add($"CPU   {sample.CpuPercent:F0}%");
+                    lines.Add(metricValue is { } cpu ? $"CPU   {cpu:F0}%" : "CPU   --%");
                     break;
                 case "RAM":
-                    lines.Add($"RAM   {sample.RamPercent:F0}%  ({FormatGib(sample.RamUsedBytes)}/{FormatGib(sample.RamTotalBytes)} GB)");
+                    lines.Add(metricValue is { } ram
+                        ? $"RAM   {ram:F0}%  ({FormatGib(sample.RamUsedBytes)}/{FormatGib(sample.RamTotalBytes)} GB)"
+                        : "RAM   --%");
                     break;
                 case "GPU":
                     gpuVisible = true;
-                    if (sample.GpuPercent is double gpu)
+                    if (metricValue is double gpu)
                     {
                         string name = string.IsNullOrWhiteSpace(sample.GpuName) ? string.Empty : $"  ({sample.GpuName})";
                         lines.Add($"GPU   {gpu:F0}%{name}");
@@ -89,7 +79,7 @@ public static class StatsFormatter
 
                     break;
                 case "VRAM":
-                    if (sample.VramPercent is double vram)
+                    if (metricValue is double vram)
                     {
                         lines.Add($"VRAM  {vram:F0}%  ({FormatGib(sample.VramUsedBytes ?? 0)}/{FormatGib(sample.VramTotalBytes ?? 0)} GB)");
                     }
@@ -100,25 +90,15 @@ public static class StatsFormatter
 
                     break;
                 case LanLabel:
-                    string lanValue = sample.LanMbps is { } lan ? NetMath.ClampMbps(lan).ToString() + "Mbps" : "--";
+                    string lanValue = metricValue is { } lan ? NetMath.ClampMbps(lan).ToString() + "Mbps" : "--";
                     lines.Add($"LAN   {lanValue}");
                     break;
                 case WifiLabel:
-                    string wifiValue = sample.WifiMbps is { } wifi ? NetMath.ClampMbps(wifi).ToString() + "Mbps" : "--";
+                    string wifiValue = metricValue is { } wifi ? NetMath.ClampMbps(wifi).ToString() + "Mbps" : "--";
                     lines.Add($"WIFI  {wifiValue}");
                     break;
                 default:
-                    if (TryGetDiskNumber(label, out int number)
-                        && sample.DiskBusyPercents is { } disks
-                        && number - 1 < disks.Length)
-                    {
-                        lines.Add($"{label}  {disks[number - 1]:F0}%");
-                    }
-                    else
-                    {
-                        lines.Add($"{label}  --%");
-                    }
-
+                    lines.Add(metricValue is { } disk ? $"{label}  {disk:F0}%" : $"{label}  --%");
                     break;
             }
         }

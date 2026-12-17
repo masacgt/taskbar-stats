@@ -25,7 +25,7 @@ public class DiskAggregatorTests
     [Fact]
     public void Aggregate_TakesMaxPerDiskAndSortsByDiskNumber()
     {
-        double[] result = DiskAggregator.Aggregate(new[]
+        var result = DiskAggregator.Aggregate(new (string, double?)[]
         {
             ("1 D:", 10.0),
             ("0 C:", 50.0),
@@ -33,23 +33,24 @@ public class DiskAggregatorTests
             ("0 F:", 20.0),
         });
 
-        Assert.Equal(new double[] { 50.0, 80.0 }, result);
+        Assert.Equal(new double?[] { 50.0, 80.0 }, result.Values);
+        Assert.Equal(new[] { 0, 1 }, result.Keys);
     }
 
     [Fact]
-    public void Aggregate_ClampsValuesAndSkipsUnparsable()
+    public void Aggregate_ClampsOver100AndLeavesNegativeCounterUnavailable()
     {
-        double[] result = DiskAggregator.Aggregate(new[]
+        var result = DiskAggregator.Aggregate(new (string, double?)[]
         {
             ("0 C:", 150.0),
             ("1 D:", -5.0),
             ("bad", 42.0),
         });
 
-        Assert.Equal(new double[] { 100.0, 0.0 }, result);
+        Assert.Equal(new double?[] { 100.0, null }, result.Values);
     }
 
     [Fact]
     public void Aggregate_EmptyInputReturnsEmpty()
-        => Assert.Empty(DiskAggregator.Aggregate(Array.Empty<(string, double)>()));
+        => Assert.Empty(DiskAggregator.Aggregate(Array.Empty<(string, double?)>()));
 }

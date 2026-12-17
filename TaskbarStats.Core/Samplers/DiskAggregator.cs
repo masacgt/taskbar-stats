@@ -2,29 +2,25 @@ namespace TaskbarStats.Samplers;
 
 /// <summary>
 /// PDH の \PhysicalDisk インスタンス(ディスク番号 + ボリューム)を
-/// ディスク番号ごとに集約し、番号順のコンパクトな配列に変換する。
+/// ディスク番号ごとに集約し、実際の番号を保持する。
 /// </summary>
 public static class DiskAggregator
 {
-    public static double[] Aggregate(IEnumerable<(string Name, double Value)> items)
+    // The disk number is part of the sample, not its index in an array.
+    // Keep discovered disks with unreadable counters as null, not zero.
+    public static IReadOnlyDictionary<int, double?> Aggregate(IEnumerable<(string Name, double? Value)> items)
     {
-        var byDisk = new Dictionary<int, double>();
-
-        foreach ((string name, double value) in items)
+        var byDisk = new SortedDictionary<int, double?>();
+        foreach ((string name, double? value) in items)
         {
-            if (!TryParseDiskNumber(name, out int disk))
-            {
-                continue;
-            }
-
-            double clamped = Math.Clamp(value, 0.0, 100.0);
-            byDisk[disk] = Math.Max(byDisk.GetValueOrDefault(disk), clamped);
+            if (!TryParseDiskNumber(name, out int disk)) continue;
+            byDisk.TryGetValue(disk, out double? previous);
+            byDisk[disk] = value is { } v && double.IsFinite(v) && v >= 0
+                ? Math.Max(previous ?? 0.0, Math.Min(v, 100.0))
+                : previous;
         }
 
-        return byDisk
-            .OrderBy(kv => kv.Key)
-            .Select(kv => kv.Value)
-            .ToArray();
+        return byDisk;
     }
 
     /// <summary>

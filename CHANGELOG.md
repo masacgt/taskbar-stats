@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Hover over any visible taskbar metric to see its last 60 seconds, including GPU, VRAM, each disk, LAN and Wi-Fi. Missing readings are shown as gaps.
+
 ## v1.3.2
 
 - Hover over the CPU or RAM label or its value to see current usage and a graph of the last 60 seconds. The graph updates every second and closes when you move away.

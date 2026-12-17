@@ -52,8 +52,8 @@ public sealed class TrayApp : IDisposable
     private HistoryForm? _historyForm;
     private Icon? _currentIcon;
     private int _tickCount;
-    private string[] _labelOrder = StatsFormatter.BuildLabelOrder(0);
-    private int _diskCount;
+    private string[] _labelOrder = StatsFormatter.BuildLabelOrder(Array.Empty<int>());
+    private int[] _diskNumbers = Array.Empty<int>();
     private readonly HashSet<string> _hiddenLabels;
     private SystemStatsSample? _lastSample;
 
@@ -144,7 +144,7 @@ public sealed class TrayApp : IDisposable
         if (_tickCount++ == 0)
         {
             CrashLog.Write(
-                $"first sample: CPU={sample.CpuPercent:0}% RAM={sample.RamPercent:0}% GPU={sample.GpuPercent?.ToString("0") ?? "--"}% VRAM={sample.VramPercent?.ToString("0") ?? "--"}% disks={sample.DiskBusyPercents?.Length ?? 0} lan={sample.LanMbps?.ToString("0") ?? "--"}Mbps wifi={sample.WifiMbps?.ToString("0") ?? "--"}Mbps gpu={sample.GpuName ?? "none"}",
+                $"first sample: CPU={sample.CpuPercent?.ToString("0") ?? "--"}% RAM={sample.RamPercent:0}% GPU={sample.GpuPercent?.ToString("0") ?? "--"}% VRAM={sample.VramPercent?.ToString("0") ?? "--"}% disks={sample.DiskBusyPercents?.Count ?? 0} lan={sample.LanMbps?.ToString("0") ?? "--"}Mbps wifi={sample.WifiMbps?.ToString("0") ?? "--"}Mbps gpu={sample.GpuName ?? "none"}",
                 null);
         }
 
@@ -214,15 +214,15 @@ public sealed class TrayApp : IDisposable
 
     private SystemStatsSample BuildSample()
     {
-        double cpu = _cpuSampler.Sample();
+        double? cpu = _cpuSampler.Sample();
         (long ramTotal, long ramAvailable) = _ramSampler.Sample();
         GpuSnapshot? gpu = SampleGpu();
-        double[]? disks = _diskSampler?.Sample();
+        var disks = _diskSampler?.Sample();
         (double? lanMbps, double? wifiMbps) = _netSampler.Sample();
 
         return new SystemStatsSample
         {
-            Timestamp = DateTime.Now,
+            Timestamp = DateTime.UtcNow,
             CpuPercent = cpu,
             RamTotalBytes = ramTotal,
             RamAvailableBytes = ramAvailable,
@@ -242,7 +242,7 @@ public sealed class TrayApp : IDisposable
     private void UpdateUi(SystemStatsSample sample)
     {
         _lastSample = sample;
-        UpdateLabelOrder(sample.DiskBusyPercents?.Length ?? 0);
+        UpdateLabelOrder(sample.DiskBusyPercents);
 
         int maxPercent = (int)Math.Round(sample.MaxPercent);
         _label.UpdateSample(sample, VisibleLabels());
@@ -376,15 +376,16 @@ public sealed class TrayApp : IDisposable
         Application.Exit();
     }
 
-    private void UpdateLabelOrder(int diskCount)
+    private void UpdateLabelOrder(IReadOnlyDictionary<int, double?>? disks)
     {
-        // ディスク数変化(USB接続等)時はラベル順序とメニューを再構築。0 は初期値のまま。
-        if (diskCount > 0 && diskCount != _diskCount)
-        {
-            _diskCount = diskCount;
-            _labelOrder = StatsFormatter.BuildLabelOrder(diskCount);
-            RebuildLabelMenu();
-        }
+        // Keep the last layout when the whole sampler temporarily fails.
+        if (disks is null) return;
+        int[] numbers = disks.Keys.Order().ToArray();
+        if (numbers.SequenceEqual(_diskNumbers)) return;
+
+        _diskNumbers = numbers;
+        _labelOrder = StatsFormatter.BuildLabelOrder(numbers);
+        RebuildLabelMenu();
     }
 
     private string[] VisibleLabels()

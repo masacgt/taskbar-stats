@@ -12,7 +12,7 @@ public sealed class HistoryForm : Form
     private static readonly Lane[] Lanes =
     {
         new("CPU", Color.FromArgb(66, 165, 245), s => s.CpuPercent),
-        new("RAM", Color.FromArgb(171, 71, 188), s => s.RamPercent),
+        new("RAM", Color.FromArgb(171, 71, 188), s => HoverMetric.ForLabel("RAM")?.Read(s)),
         new("GPU", Color.FromArgb(102, 187, 106), s => s.GpuPercent),
         new("VRAM", Color.FromArgb(255, 167, 38), s => s.VramPercent),
     };

@@ -178,7 +178,7 @@ public sealed class PerformanceSampler : IGpuSampler, IDisposable
 
             if (_hEngine != IntPtr.Zero && TryReadValues(_hEngine, out double[] engineValues))
             {
-                snapshot.UtilizationPercent = engineValues.Length > 0 ? engineValues.Max() : 0.0;
+                snapshot.UtilizationPercent = engineValues.Length > 0 ? engineValues.Max() : null;
             }
 
             if (_hVram != IntPtr.Zero && TryReadVramValue(out long vramUsed))

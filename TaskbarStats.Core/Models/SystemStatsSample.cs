@@ -4,7 +4,7 @@ public sealed record SystemStatsSample
 {
     public required DateTime Timestamp { get; init; }
 
-    public double CpuPercent { get; init; }
+    public double? CpuPercent { get; init; }
 
     public long RamTotalBytes { get; init; }
 
@@ -24,7 +24,7 @@ public sealed record SystemStatsSample
 
     public int? GpuClockMHz { get; init; }
 
-    public double[]? DiskBusyPercents { get; init; }
+    public IReadOnlyDictionary<int, double?>? DiskBusyPercents { get; init; }
 
     public double? LanMbps { get; init; }
 
@@ -40,5 +40,5 @@ public sealed record SystemStatsSample
             : null;
 
     public double MaxPercent =>
-        Math.Max(CpuPercent, Math.Max(RamPercent, Math.Max(GpuPercent ?? 0.0, VramPercent ?? 0.0)));
+        Math.Max(CpuPercent ?? 0.0, Math.Max(RamPercent, Math.Max(GpuPercent ?? 0.0, VramPercent ?? 0.0)));
 }

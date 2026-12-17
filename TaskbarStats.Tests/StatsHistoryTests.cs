@@ -50,7 +50,7 @@ public class StatsHistoryTests
         history.Add(CreateSample(2));
         history.Add(CreateSample(3));
 
-        double[] values = history.Snapshot().Select(s => s.CpuPercent).ToArray();
+        double[] values = history.Snapshot().Select(s => s.CpuPercent!.Value).ToArray();
         Assert.Equal(new[] { 1.0, 2.0, 3.0 }, values);
     }
 }

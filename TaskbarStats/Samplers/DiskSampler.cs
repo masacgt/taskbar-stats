@@ -60,7 +60,7 @@ public sealed class DiskSampler : IDisposable
         }
     }
 
-    public double[]? Sample()
+    public IReadOnlyDictionary<int, double?>? Sample()
     {
         lock (_gate)
         {
@@ -78,7 +78,7 @@ public sealed class DiskSampler : IDisposable
         }
     }
 
-    private double[]? ReadPairs()
+    private IReadOnlyDictionary<int, double?>? ReadPairs()
     {
         int bufferSize = 0;
         int itemCount = 0;
@@ -103,31 +103,26 @@ public sealed class DiskSampler : IDisposable
 
             int stride = Marshal.SizeOf<PdhFmtCounterValueItem>();
             int count = Math.Min(itemCount, buffer.Length / stride);
-            var pairs = new List<(string, double)>(count);
+            var pairs = new List<(string, double?)>(count);
             string first = string.Empty;
 
             for (int i = 0; i < count; i++)
             {
                 PdhFmtCounterValueItem item = Marshal.PtrToStructure<PdhFmtCounterValueItem>(pinnedAddr + i * stride);
-                if (item.CStatus is not (PdhSuccess or PdhCstatusNewData))
-                {
-                    continue;
-                }
-
                 string name = Marshal.PtrToStringAnsi(item.szName) ?? string.Empty;
                 if (first.Length == 0)
                 {
                     first = name;
                 }
 
-                pairs.Add((name, item.DoubleValue));
+                pairs.Add((name, item.CStatus is PdhSuccess or PdhCstatusNewData ? item.DoubleValue : null));
             }
 
-            double[]? result = DiskAggregator.Aggregate(pairs);
+            var result = DiskAggregator.Aggregate(pairs);
             if (!_readOkLogged)
             {
                 _readOkLogged = true;
-                CrashLog.Write($"disk: pdh read ok instances={count} disks={result?.Length ?? 0} first=\"{first}\"");
+                CrashLog.Write($"disk: pdh read ok instances={count} disks={result.Count} first=\"{first}\"");
             }
 
             return result;
